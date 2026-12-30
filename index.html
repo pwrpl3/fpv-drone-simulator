@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FPV Drone Simulator</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  :root{--background:#0f1115;--foreground:#e8eaed;--muted-foreground:#9aa0a6;--card:#171a20;--card-border:#2a2f38;--border:#2f3540;--primary:#8ab4f8;--primary-foreground:#0b1020}
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:14px}
+  #wrap{position:relative;width:100%;aspect-ratio:16/9;background:#000;overflow:hidden;border-radius:10px;outline:none}
+  #view{width:100%;height:100%;display:block}
+  #overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.62);color:#fff;cursor:pointer;text-align:center}
+  .kbd{display:inline-block;min-width:1.6em;padding:0 .35em;border:1px solid var(--border);border-bottom-width:2px;border-radius:5px;font-family:ui-monospace,monospace;font-size:12px;text-align:center;background:var(--card)}
+  .tog[data-on="1"]{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)}
+</style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-0 m-0">
+<div class="p-3 space-y-3 max-w-[1200px] mx-auto">
+  <div class="flex flex-wrap items-end justify-between gap-2">
+    <div>
+      <div class="text-lg font-semibold">FPV Kamikaze Drone Simülatörü</div>
+      <div class="text-xs text-[var(--muted-foreground)]">Eğitim sahası · analog video · Angle/Acro fizik · gamepad/RC kumanda desteği</div>
+    </div>
+    <div class="flex flex-wrap gap-2 text-xs font-mono" id="stats"></div>
+  </div>
+
+  <div id="wrap" tabindex="0">
+    <canvas id="view"></canvas>
+    <div id="overlay">
+      <div class="px-6">
+        <div class="text-2xl font-bold tracking-wide mb-1">FPV EĞİTİM SAHASI</div>
+        <div class="opacity-80 mb-4 text-sm">8 hedef · ~1.2 km mesafe · elektronik harp bölgeleri sinyali bozar</div>
+        <div class="inline-block px-4 py-2 rounded-md bg-white text-black font-semibold">Başlamak için tıkla</div>
+        <div class="opacity-70 mt-4 text-xs">Space: arm · W/S: gaz · A/D: yaw · Ok tuşları: pitch/roll</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="flex flex-wrap gap-2 text-xs">
+    <button class="tog px-3 py-1.5 rounded-md border border-[var(--border)]" id="bMode">Mod: ANGLE</button>
+    <button class="tog px-3 py-1.5 rounded-md border border-[var(--border)]" id="bCam">Kamera: FPV</button>
+    <button class="tog px-3 py-1.5 rounded-md border border-[var(--border)]" id="bMark" data-on="1">Hedef işaretleri</button>
+    <button class="tog px-3 py-1.5 rounded-md border border-[var(--border)]" id="bMeme">Meme Kopter 🚁</button>
+    <button class="px-3 py-1.5 rounded-md border border-[var(--border)]" id="bReset">Yeni uçuş (R)</button>
+    <button class="px-3 py-1.5 rounded-md border border-[var(--border)]" id="bMission">Görevi sıfırla (N)</button>
+  </div>
+
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3 space-y-1.5">
+      <div class="font-semibold mb-1">Klavye</div>
+      <div><span class="kbd">W</span>/<span class="kbd">S</span> gaz artır/azalt · <span class="kbd">X</span> gazı kes</div>
+      <div><span class="kbd">A</span>/<span class="kbd">D</span> yaw (sola/sağa dön)</div>
+      <div><span class="kbd">↑</span>/<span class="kbd">↓</span> pitch (ileri/geri)</div>
+      <div><span class="kbd">←</span>/<span class="kbd">→</span> roll (yana yatış)</div>
+      <div><span class="kbd">Space</span> arm/disarm (gaz sıfırken)</div>
+    </div>
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3 space-y-1.5">
+      <div class="font-semibold mb-1">Diğer</div>
+      <div><span class="kbd">E</span> Angle ↔ Acro · <span class="kbd">C</span> FPV ↔ takip kamerası</div>
+      <div><span class="kbd">[</span>/<span class="kbd">]</span> FPV kamera açısı (uptilt)</div>
+      <div><span class="kbd">T</span> hedef işaretleri · <span class="kbd">M</span> meme kopter</div>
+      <div><span class="kbd">R</span> yeni drone · <span class="kbd">N</span> görevi sıfırla</div>
+      <div class="text-[var(--muted-foreground)]">Gamepad / RC (USB joystick): Mode 2, A tuşu arm.</div>
+    </div>
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3 space-y-1.5">
+      <div class="font-semibold mb-1">İpuçları</div>
+      <div>Angle modda gaz ≈ %43 ile havada asılı kalırsın.</div>
+      <div>Uzakta alçak uçmak ve EH bölgeleri görüntüyü bozar; LQ sıfıra yaklaşırsa <b>failsafe</b> olur.</div>
+      <div>Hedefe son yaklaşmada dalış yap; ağaç hatlarına ve evlere çarpma.</div>
+      <div class="text-[var(--muted-foreground)]">Takip kamerası (C) ile drone modelini görebilirsin.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+// ================= Setup =================
+const wrap=document.getElementById('wrap'), view=document.getElementById('view'), vctx=view.getContext('2d');
+const overlay=document.getElementById('overlay');
+const RW=480, RH=270, NEAR=0.05, FOGD=650;
+const rc=document.createElement('canvas'); rc.width=RW; rc.height=RH; const ctx=rc.getContext('2d');
+
+// ================= Math =================
+const add=(a,b)=>({x:a.x+b.x,y:a.y+b.y,z:a.z+b.z});
+const sub=(a,b)=>({x:a.x-b.x,y:a.y-b.y,z:a.z-b.z});
+const scl=(a,s)=>({x:a.x*s,y:a.y*s,z:a.z*s});
+const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
+const cross=(a,b)=>({x:a.y*b.z-a.z*b.y,y:a.z*b.x-a.x*b.z,z:a.x*b.y-a.y*b.x});
+const len=a=>Math.sqrt(a.x*a.x+a.y*a.y+a.z*a.z);
+const norm=a=>{const l=len(a)||1;return scl(a,1/l)};
+const lerpV=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t});
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+function qmul(a,b){return{w:a.w*b.w-a.x*b.x-a.y*b.y-a.z*b.z,x:a.w*b.x+a.x*b.w+a.y*b.z-a.z*b.y,y:a.w*b.y-a.x*b.z+a.y*b.w+a.z*b.x,z:a.w*b.z+a.x*b.y-a.y*b.x+a.z*b.w}}
+function qaxis(ax,ang){const s=Math.sin(ang/2);return{w:Math.cos(ang/2),x:ax.x*s,y:ax.y*s,z:ax.z*s}}
+function qnorm(q){const l=Math.hypot(q.w,q.x,q.y,q.z)||1;return{w:q.w/l,x:q.x/l,y:q.y/l,z:q.z/l}}
+function qrot(q,v){
+  const ix=q.w*v.x+q.y*v.z-q.z*v.y, iy=q.w*v.y+q.z*v.x-q.x*v.z, iz=q.w*v.z+q.x*v.y-q.y*v.x, iw=-q.x*v.x-q.y*v.y-q.z*v.z;
+  return{x:ix*q.w+iw*-q.x+iy*-q.z-iz*-q.y,y:iy*q.w+iw*-q.y+iz*-q.x-ix*-q.z,z:iz*q.w+iw*-q.z+ix*-q.y-iy*-q.x};
+}
+function qslerp(a,b,t){
+  let c=a.w*b.w+a.x*b.x+a.y*b.y+a.z*b.z;
+  if(c<0){b={w:-b.w,x:-b.x,y:-b.y,z:-b.z};c=-c;}
+  if(c>0.9995) return qnorm({w:a.w+(b.w-a.w)*t,x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t});
+  const th=Math.acos(c), s=Math.sin(th), wa=Math.sin((1-t)*th)/s, wb=Math.sin(t*th)/s;
+  return{w:a.w*wa+b.w*wb,x:a.x*wa+b.x*wb,y:a.y*wa+b.y*wb,z:a.z*wa+b.z*wb};
+}
+function quatToMat(q){const{w,x,y,z}=q;return[1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y),2*(x*y+w*z),1-2*(x*x+z*z),2*(y*z-w*x),2*(x*z-w*y),2*(y*z+w*x),1-2*(x*x+y*y)]}
+function matToQuat(X,Y,Z){
+  const m00=X.x,m01=Y.x,m02=Z.x,m10=X.y,m11=Y.y,m12=Z.y,m20=X.z,m21=Y.z,m22=Z.z, tr=m00+m11+m22;
+  let s;
+  if(tr>0){s=0.5/Math.sqrt(tr+1);return{w:0.25/s,x:(m21-m12)*s,y:(m02-m20)*s,z:(m10-m01)*s}}
+  if(m00>m11&&m00>m22){s=2*Math.sqrt(1+m00-m11-m22);return{w:(m21-m12)/s,x:0.25*s,y:(m01+m10)/s,z:(m02+m20)/s}}
+  if(m11>m22){s=2*Math.sqrt(1+m11-m00-m22);return{w:(m02-m20)/s,x:(m01+m10)/s,y:0.25*s,z:(m12+m21)/s}}
+  s=2*Math.sqrt(1+m22-m00-m11);return{w:(m10-m01)/s,x:(m02+m20)/s,y:(m12+m21)/s,z:0.25*s};
+}
+const UP={x:0,y:1,z:0}, XA={x:1,y:0,z:0}, ZA={x:0,y:0,z:1};
+function lookQuat(from,to){
+  const f=norm(sub(to,from)); let x=cross(f,UP); if(len(x)<1e-4) x={x:1,y:0,z:0}; x=norm(x);
+  return matToQuat(x,cross(x,f),scl(f,-1));
+}
+function yawFromQ(q){const f=qrot(q,{x:0,y:0,z:-1});return Math.atan2(-f.x,-f.z)}
+
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+let rnd=mulberry32(1337);
+const R=(a,b)=>a+(b-a)*rnd();
+
+// ================= Geometry =================
+const LIGHT=norm({x:.35,y:.85,z:.4});
+const FOG=[172,180,186], SKY='rgb(176,186,194)';
+function mkFace(v,col,center){
+  let n=norm(cross(sub(v[1],v[0]),sub(v[2],v[0])));
+  if(center){let cx=0,cy=0,cz=0;for(const p of v){cx+=p.x;cy+=p.y;cz+=p.z}const fc={x:cx/v.length,y:cy/v.length,z:cz/v.length};if(dot(n,sub(fc,center))<0)n=scl(n,-1);}
+  return{v,n,col,br:0.58+0.42*Math.max(0,dot(n,LIGHT))};
+}
+const BOX_IDX=[[0,2,6,4],[1,5,7,3],[0,4,5,1],[2,3,7,6],[0,1,3,2],[4,6,7,5]];
+function boxFaces(c,h,col,T,skipBottom){
+  const cs=[];
+  for(let i=0;i<8;i++){const p={x:c.x+(i&1?h.x:-h.x),y:c.y+(i&2?h.y:-h.y),z:c.z+(i&4?h.z:-h.z)};cs.push(T?T(p):p)}
+  const cen=T?T(c):c, out=[];
+  for(let k=0;k<6;k++){if(skipBottom&&k===2)continue;out.push(mkFace(BOX_IDX[k].map(i=>cs[i]),col,cen))}
+  return out;
+}
+function sphereFaces(c,r,col,T,seg,rings){
+  const out=[], cen=T?T(c):c;
+  const P=(i,j)=>{const th=j/rings*Math.PI,ph=i/seg*2*Math.PI;const p={x:c.x+r*Math.sin(th)*Math.cos(ph),y:c.y+r*Math.cos(th),z:c.z+r*Math.sin(th)*Math.sin(ph)};return T?T(p):p};
+  for(let j=0;j<rings;j++)for(let i=0;i<seg;i++){
+    let v=[P(i,j),P(i+1,j),P(i+1,j+1),P(i,j+1)];
+    if(j===0)v=[v[0],v[2],v[3]];else if(j===rings-1)v=[v[0],v[1],v[2]];
+    out.push(mkFace(v,col,cen));
+  }
+  return out;
+}
+const objs=[], colliders=[];
+function addObj(faces,layer,cull){
+  let sx=0,sy=0,sz=0,n=0;for(const f of faces)for(const v of f.v){sx+=v.x;sy+=v.y;sz+=v.z;n++}
+  const c={x:sx/n,y:sy/n,z:sz/n};let r=0;for(const f of faces)for(const v of f.v)r=Math.max(r,len(sub(v,c)));
+  const o={c,r,faces,layer,cull};objs.push(o);return o;
+}
+const flatQuad=(x0,z0,x1,z1,col)=>({v:[{x:x0,y:0,z:z0},{x:x1,y:0,z:z0},{x:x1,y:0,z:z1},{x:x0,y:0,z:z1}],n:UP,col,br:1});
+const flatPoly=(pts,col)=>({v:pts.map(p=>({x:p[0],y:0,z:p[1]})),n:UP,col,br:1});
+const jit=(col,a)=>col.map(c=>clamp(c+R(-a,a),0,255));
+function addCollider(c,h,kind,ref){colliders.push({min:{x:c.x-h.x,y:c.y-h.y,z:c.z-h.z},max:{x:c.x+h.x,y:c.y+h.y,z:c.z+h.z},kind,ref})}
+
+// ================= World =================
+const HOME={x:0,y:0,z:0};
+const targetDefs=[
+  {x:150,z:-1060,type:'tank',dir:'z'},
+  {x:-300,z:-1000,type:'truck',dir:'x',moving:true,range:190,speed:5},
+  {x:420,z:-1290,type:'tank',dir:'x'},
+  {x:-520,z:-1275,type:'apc',dir:'x'},
+  {x:262,z:-1185,type:'truck',dir:'z'},
+  {x:-150,z:-1440,type:'apc',dir:'z',moving:true,range:110,speed:4},
+  {x:700,z:-1000,type:'truck',dir:'x',moving:true,range:230,speed:7},
+  {x:-790,z:-1210,type:'tank',dir:'z'},
+];
+const NAMES={tank:'Tank',apc:'Zırhlı personel taşıyıcı',truck:'Lojistik kamyon'};
+const ewZones=[{x:300,z:-1170,r:260,s:.55},{x:-420,z:-1300,r:230,s:.5},{x:700,z:-1050,r:200,s:.4}];
+let targets=[];
+
+function nearTargetPath(x,z){
+  for(const d of targetDefs){
+    const r=d.moving?d.range:0;
+    if(d.dir==='x'){if(Math.abs(z-d.z)<9&&x>d.x-r-9&&x<d.x+r+9)return true}
+    else{if(Math.abs(x-d.x)<9&&z>d.z-r-9&&z<d.z+r+9)return true}
+  }
+  return false;
+}
+function buildWorld(){
+  // base plane (pre-fogged fixed color)
+  const bp=[104,108,64].map((c,i)=>c*0.5+FOG[i]*0.5);
+  addObj([{v:[{x:-4000,y:0,z:-4000},{x:4000,y:0,z:-4000},{x:4000,y:0,z:4000},{x:-4000,y:0,z:4000}],n:UP,col:bp,br:1,fixed:`rgb(${bp[0]|0},${bp[1]|0},${bp[2]|0})`}],0,1e9);
+  // fields
+  const FIELD=[[112,118,64],[130,122,72],[98,106,58],[142,130,86],[120,112,68],[88,98,56],[104,92,66],[76,72,54]];
+  for(let gx=-1200;gx<1200;gx+=120)for(let gz=-1920;gz<480;gz+=120)
+    addObj([flatQuad(gx,gz,gx+120,gz+120,jit(FIELD[(rnd()*FIELD.length)|0],6))],1,1000);
+  // roads
+  const ROAD=[118,110,96];
+  for(let x=-1200;x<1200;x+=100)addObj([flatQuad(x,-1004,x+100,-996,jit(ROAD,3))],2,1000);
+  for(let z=-1800;z<300;z+=100)addObj([flatQuad(146,z,154,z+100,jit(ROAD,3))],2,1000);
+  // trench lines
+  const trench=(z0)=>{let prev=null;for(let x=-900;x<=900;x+=14){const z=z0+(Math.round(x/14)&1?5:-5)+R(-1.5,1.5);
+    if(prev){const dx=x-prev[0],dz=z-prev[1],l=Math.hypot(dx,dz),nx=-dz/l*.9,nz=dx/l*.9;
+      addObj([flatPoly([[prev[0]+nx,prev[1]+nz],[x+nx,z+nz],[x-nx,z-nz],[prev[0]-nx,prev[1]-nz]],[56,46,34])],3,650)}
+    prev=[x,z]}};
+  trench(-640);trench(-1255);
+  // craters
+  for(let i=0;i<300;i++){const cx=R(-900,900),cz=R(-1450,-520),r=R(1.2,4.5),pts=[];
+    for(let k=0;k<8;k++){const a=k/8*Math.PI*2;pts.push([cx+Math.cos(a)*r*R(.85,1.1),cz+Math.sin(a)*r*R(.85,1.1)])}
+    addObj([flatPoly(pts,jit([66,56,42],6))],3,420)}
+  // launch pad + operator dugout
+  addObj([flatQuad(-1,-5,1,-3,[70,70,70])],3,200);
+  addObj(boxFaces({x:6,y:.5,z:1},{x:2,y:.5,z:1.5},[74,82,50],null,true),10,500);
+  // tree lines (windbreaks)
+  const tree=(x,z,front)=>{
+    if(nearTargetPath(x,z)||Math.abs(z+1000)<7||Math.abs(x-150)<7)return;
+    if(front&&rnd()<0.3){const h={x:.2,y:R(1.5,3.2),z:.2},c={x,y:h.y,z};addObj(boxFaces(c,h,jit([78,68,54],8),null,true),10,350);addCollider(c,h,'tree');return}
+    const h={x:R(1.4,2.3),y:R(2.2,4),z:R(1.4,2.3)},c={x,y:h.y,z};
+    addObj(boxFaces(c,h,jit(front?[64,74,44]:[48,72,38],9),null,true),10,480);addCollider(c,h,'tree');
+  };
+  const zLines=[-120,-360,-560,-840,-1100,-1340,-1580,-1820], xLines=[-840,-480,480,840];
+  zLines.forEach((z,li)=>{for(let x=-1150;x<1150;x+=11){
+    if(li===0&&Math.abs(x)<30)continue;
+    if(Math.sin(x*0.013+li*3.1)*Math.sin(x*0.031+li*1.7)<-0.3||rnd()<0.1)continue;
+    tree(x+R(-2,2),z+R(-2,2),z<-500&&z>-1400)}});
+  xLines.forEach((x,li)=>{for(let z=-1900;z<200;z+=11){
+    if(Math.sin(z*0.012+li*2.3)*Math.sin(z*0.027+li)<-0.3||rnd()<0.1)continue;
+    tree(x+R(-2,2),z+R(-2,2),z<-500&&z>-1400)}});
+  // village
+  for(let i=0;i<18;i++){
+    const x=330+R(-95,95),z=-1150+R(-75,75);
+    if(Math.hypot(x-262,z+1185)<14||Math.abs(z+1000)<10)continue;
+    const h={x:R(2.5,4),y:R(1.3,1.8),z:R(3,4.5)},ruined=rnd()<0.5;if(ruined)h.y*=R(.4,.8);
+    const c={x,y:h.y,z};let faces=boxFaces(c,h,jit(ruined?[118,110,98]:[160,150,132],8),null,true);
+    if(!ruined){const rc2={x,y:h.y*2+.4,z},rh={x:h.x+.3,y:.4,z:h.z+.3};faces=faces.concat(boxFaces(rc2,rh,jit([96,64,52],8)));addCollider(rc2,rh,'house')}
+    addObj(faces,10,700);addCollider(c,h,'house');
+  }
+}
+function resetTargets(){
+  targets=targetDefs.map(d=>({...d,x0:d.x,z0:d.z,t:Math.random()*20,dead:false,smokeT:0}));
+}
+function targetParts(tg){
+  const C=tg.dead?[44,40,36]:[88,96,58], C2=tg.dead?[34,31,28]:[72,80,48];
+  if(tg.type==='tank'){const p=[[{x:0,y:.85,z:0},{x:1.7,y:.6,z:3.3},C],[{x:tg.dead?.4:0,y:tg.dead?1.6:1.75,z:tg.dead?.8:.3},{x:1.1,y:.35,z:1.4},C2]];if(!tg.dead)p.push([{x:0,y:1.75,z:-2.7},{x:.1,y:.1,z:1.6},C2]);return p}
+  if(tg.type==='apc')return[[{x:0,y:1.0,z:0},{x:1.4,y:.75,z:3.2},C],[{x:0,y:2.0,z:-.6},{x:.5,y:.25,z:.6},C2]];
+  return[[{x:0,y:1.2,z:-2.4},{x:1.2,y:.9,z:.9},C2],[{x:0,y:1.4,z:.9},{x:1.25,y:1.1,z:2.3},C],[{x:0,y:.45,z:0},{x:1.1,y:.25,z:3.3},[40,40,40]]];
+}
+function targetObj(tg){
+  const T=tg.dir==='x'?p=>({x:tg.x+p.z,y:p.y,z:tg.z+p.x}):p=>({x:tg.x+p.x,y:p.y,z:tg.z+p.z});
+  let faces=[];for(const[c,h,col]of targetParts(tg))faces=faces.concat(boxFaces(c,h,col,T,true));
+  return{c:{x:tg.x,y:1.2,z:tg.z},r:4.5,faces,layer:10,cull:1300};
+}
+function targetBox(tg){const hx=tg.dir==='x'?3.4:1.8,hz=tg.dir==='x'?1.8:3.4;return{min:{x:tg.x-hx,y:0,z:tg.z-hz},max:{x:tg.x+hx,y:2.3,z:tg.z+hz}}}
+
+// ================= Drone =================
+const MAXA=26, GRAV=9.81;
+const D={mode:'angle'};
+let state='fly', camMode='fpv', meme=false, showMarks=true, camTilt=20*Math.PI/180;
+let sorties=0, hits=0, impactT=0, impactPos=null, linkQ=1, simT=0, started=false, msg=null;
+const sticks={thr:0,yaw:0,pitch:0,roll:0};
+const chase={p:{x:0,y:1,z:2},q:{w:1,x:0,y:0,z:0},fh:{x:0,y:0,z:-1}};
+let parts=[];
+
+function resetDrone(){
+  Object.assign(D,{p:{x:0,y:.12,z:-4},v:{x:0,y:0,z:0},q:{w:1,x:0,y:0,z:0},yaw:0,armed:false,alive:true,bat:1,flightT:0,failsafe:false,lowQT:0,spin:0,launched:false});
+  sticks.thr=0;state='fly';impactT=0;msg=null;
+  chase.p={x:0,y:.8,z:-2.2};chase.fh={x:0,y:0,z:-1};
+}
+function resetMission(){resetTargets();sorties=0;hits=0;parts=[];resetDrone()}
+function setMsg(text,sub,color,dur){msg={text,sub,color:color||'#fff',t:dur||3}}
+function wind(t){return{x:Math.sin(t*.1)*2+Math.sin(t*.7)*.6,y:Math.sin(t*.5)*.3,z:Math.cos(t*.13)*1.5}}
+
+const keys={};
+const EDGE_KEYS=['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
+window.addEventListener('keydown',e=>{
+  if(EDGE_KEYS.includes(e.code))e.preventDefault();
+  keys[e.code]=true;if(e.repeat)return;
+  switch(e.code){
+    case'Space':toggleArm();break;
+    case'KeyE':toggleMode();break;
+    case'KeyC':toggleCam();break;
+    case'KeyM':toggleMeme();break;
+    case'KeyT':toggleMarks();break;
+    case'KeyR':resetDrone();break;
+    case'KeyN':resetMission();break;
+    case'KeyX':sticks.thr=0;break;
+    case'BracketLeft':camTilt=Math.max(0,camTilt-5*Math.PI/180);setMsg(`KAMERA ${Math.round(camTilt*180/Math.PI)}°`,'', '#fff',1);break;
+    case'BracketRight':camTilt=Math.min(50*Math.PI/180,camTilt+5*Math.PI/180);setMsg(`KAMERA ${Math.round(camTilt*180/Math.PI)}°`,'','#fff',1);break;
+  }
+});
+window.addEventListener('keyup',e=>{keys[e.code]=false});
+window.addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
+
+function toggleArm(){
+  if(state!=='fly'||!D.alive)return;
+  if(D.armed){D.armed=false;return}
+  if(sticks.thr>0.06){setMsg('GAZI SIFIRLA','Arm için gaz %5 altında olmalı','#ffd24a',1.5);return}
+  D.armed=true;if(!D.launched){D.launched=true;sorties++}
+}
+function toggleMode(){D.mode=D.mode==='angle'?'acro':'angle';if(D.mode==='angle')D.yaw=yawFromQ(D.q);setMsg(D.mode.toUpperCase(),'','#fff',1);syncUI()}
+function toggleCam(){camMode=camMode==='fpv'?'chase':'fpv';syncUI()}
+function toggleMeme(){meme=!meme;if(meme&&camMode==='fpv'){camMode='chase';}setMsg(meme?'MEME KOPTER':'STANDART 7" QUAD',meme?'Takip kamerasında gör (C)':'','#ffb3c1',1.5);syncUI()}
+function toggleMarks(){showMarks=!showMarks;syncUI()}
+
+let gpPrevA=false,gpPrevY=false;
+function readInputs(dt){
+  const k=c=>keys[c]?1:0;
+  const sm=(cur,tgt,r)=>cur+(tgt-cur)*Math.min(1,dt*r);
+  sticks.thr=clamp(sticks.thr+(k('KeyW')-k('KeyS'))*dt*((keys.ShiftLeft||keys.ShiftRight)?1.4:.6),0,1);
+  sticks.yaw=sm(sticks.yaw,k('KeyD')-k('KeyA'),8);
+  sticks.pitch=sm(sticks.pitch,(k('ArrowUp')||k('KeyI'))-(k('ArrowDown')||k('KeyK')),7);
+  sticks.roll=sm(sticks.roll,(k('ArrowRight')||k('KeyL'))-(k('ArrowLeft')||k('KeyJ')),7);
+  const gps=navigator.getGamepads?navigator.getGamepads():[];
+  for(const gp of gps){
+    if(!gp||gp.axes.length<4)continue;
+    const dz=v=>Math.abs(v)<0.05?0:v;
+    sticks.yaw=dz(gp.axes[0]);sticks.thr=clamp((1-gp.axes[1])/2,0,1);
+    sticks.roll=dz(gp.axes[2]);sticks.pitch=-dz(gp.axes[3]);
+    const a=gp.buttons[0]&&gp.buttons[0].pressed, y=gp.buttons[3]&&gp.buttons[3].pressed;
+    if(a&&!gpPrevA)toggleArm(); if(y&&!gpPrevY)resetDrone();
+    gpPrevA=a;gpPrevY=y;break;
+  }
+}
+const expo=(x,e)=>x*(1-e)+x*x*x*e;
+function stepDrone(dt){
+  const s=sticks;
+  if(D.mode==='angle'){
+    D.yaw-=s.yaw*2.8*dt;
+    const maxA=1.15;
+    const tq=qmul(qmul(qaxis(UP,D.yaw),qaxis(XA,-s.pitch*maxA)),qaxis(ZA,-s.roll*maxA));
+    D.q=qslerp(D.q,tq,1-Math.exp(-dt*9));
+  }else{
+    const RATE=12;
+    const w={x:-expo(s.pitch,.5)*RATE,y:-expo(s.yaw,.4)*RATE*.7,z:-expo(s.roll,.5)*RATE};
+    const a=len(w)*dt;if(a>1e-7)D.q=qnorm(qmul(D.q,qaxis(norm(w),a)));
+  }
+  const up=qrot(D.q,UP);
+  let thrust=0;
+  if(D.armed&&!D.failsafe){const batF=D.bat>0?(.8+.2*D.bat):.15;thrust=Math.pow(s.thr,1.15)*MAXA*batF}
+  const rel=sub(D.v,wind(simT)), sp=len(rel);
+  const acc={x:up.x*thrust-rel.x*(.012*sp+.06),y:up.y*thrust-GRAV-rel.y*(.016*sp+.08),z:up.z*thrust-rel.z*(.012*sp+.06)};
+  D.v=add(D.v,scl(acc,dt));D.p=add(D.p,scl(D.v,dt));
+  if(D.armed){D.bat=Math.max(0,D.bat-dt*(.06+.9*Math.pow(s.thr,1.5))/130);D.flightT+=dt}
+  D.spin+=dt*(D.armed?(25+90*s.thr):0);
+  if(D.p.y<.12){
+    const isp=len(D.v);
+    if(isp>5||(D.armed&&up.y<.4&&isp>2.5)){impact(null,'ground');return}
+    D.p.y=.12;if(D.v.y<0)D.v.y=0;D.v.x*=.85;D.v.z*=.85;
+    if(!D.armed&&D.failsafe){impact(null,'ground');return}
+  }
+  const m=.15,p=D.p;
+  const hitBox=b=>p.x>b.min.x-m&&p.x<b.max.x+m&&p.y>b.min.y-m&&p.y<b.max.y+m&&p.z>b.min.z-m&&p.z<b.max.z+m;
+  for(const tg of targets)if(hitBox(targetBox(tg))){impact(tg,'target');return}
+  for(const c of colliders)if(hitBox(c)){impact(null,c.kind);return}
+}
+function impact(tg,kind){
+  D.alive=false;D.armed=false;state='impact';impactT=0;impactPos={...D.p};
+  if(kind==='target'&&!tg.dead){tg.dead=true;hits++;explode(D.p,1);
+    const left=targets.filter(t=>!t.dead).length;
+    setMsg(left?'HEDEF İMHA EDİLDİ':'GÖREV TAMAMLANDI',left?NAMES[tg.type]+` · kalan hedef: ${left}`:'Tüm hedefler imha edildi','#7CFF7C',99);
+  }else{
+    explode(D.p,.4);
+    const why={ground:'Zemine çarptı',tree:'Ağaç hattına çarptı',house:'Binaya çarptı',target:'İmha edilmiş araca çarptı'}[kind]||kind;
+    setMsg(D.failsafe?'FAILSAFE · DÜŞTÜ':'DRONE KAYBEDİLDİ',why,'#ff8a6a',99);
+  }
+}
+function randDir(){let v;do{v={x:Math.random()*2-1,y:Math.random()*2-1,z:Math.random()*2-1}}while(len(v)>1||len(v)<.1);return norm(v)}
+function explode(p,s){
+  for(let i=0;i<60*s;i++){const d=randDir();d.y=Math.abs(d.y)*1.3;parts.push({p:{...p},v:scl(d,R(3,16)*s+2),life:0,max:Math.random()*.6+.35,size:(Math.random()*1.2+.8)*s*2,kind:0})}
+  for(let i=0;i<40*s+4;i++){const d=randDir();d.y=Math.abs(d.y)+.5;parts.push({p:add(p,scl(randDir(),1.5*s)),v:scl(d,Math.random()*3+1),life:0,max:Math.random()*5+3,size:(Math.random()*2+1.5)*s*2+.5,kind:1})}
+  for(let i=0;i<30*s+5;i++){const d=randDir();d.y=Math.abs(d.y)+.3;parts.push({p:{...p},v:scl(d,Math.random()*18*s+5),life:0,max:Math.random()*1.5+1.2,size:.18+Math.random()*.2,kind:2})}
+}
+function updateParticles(dt){
+  const w=wind(simT);
+  for(const q of parts){
+    q.life+=dt;q.p=add(q.p,scl(q.v,dt));
+    if(q.kind===0){q.v=scl(q.v,1-dt*2.5);q.v.y+=dt*2}
+    else if(q.kind===1){q.v=scl(q.v,1-dt*.7);q.v.y+=dt*.9;q.v.x+=w.x*dt*.4;q.v.z+=w.z*dt*.4;q.size+=dt*1.1}
+    else{q.v.y-=GRAV*dt;if(q.p.y<0){q.p.y=0;q.v={x:0,y:0,z:0}}}
+  }
+  parts=parts.filter(q=>q.life<q.max);
+  if(parts.length>1400)parts.splice(0,parts.length-1400);
+}
+function updateTargets(dt){
+  for(const tg of targets){
+    if(tg.dead){tg.smokeT-=dt;if(tg.smokeT<0){tg.smokeT=.3;parts.push({p:{x:tg.x+R(-1,1),y:2,z:tg.z+R(-1,1)},v:{x:0,y:1.5+Math.random(),z:0},life:0,max:7,size:1.8+Math.random(),kind:1})}continue}
+    if(!tg.moving)continue;
+    tg.t+=dt;const off=Math.sin(tg.t*tg.speed/tg.range)*tg.range;
+    if(tg.dir==='x')tg.x=tg.x0+off;else tg.z=tg.z0+off;
+  }
+}
+function linkQuality(p){
+  const d=Math.hypot(p.x-HOME.x,p.z-HOME.z);
+  let q=1-Math.pow(d/2600,2.2);
+  if(d>350){const need=(d-350)*.035;if(p.y<need)q-=(need-p.y)/need*.5}
+  for(const z of ewZones){const dz=Math.hypot(p.x-z.x,p.z-z.z);if(dz<z.r)q-=z.s*(1-dz/z.r)}
+  return clamp(q+(Math.random()-.5)*.06,0,1);
+}
+
+// ================= Cameras =================
+const fpvCam=()=>({p:add(D.p,qrot(D.q,{x:0,y:.02,z:-.1})),q:qmul(D.q,qaxis(XA,camTilt)),fov:105*Math.PI/180});
+function updateChase(dt){
+  const f=qrot(D.q,{x:0,y:0,z:-1});let fh={x:f.x,y:0,z:f.z};
+  if(len(fh)>.15)chase.fh=norm(fh);
+  const tgt=add(D.p,add(scl(chase.fh,-1.7),{x:0,y:.6,z:0}));
+  chase.p=lerpV(chase.p,tgt,1-Math.exp(-dt*10));chase.p.y=Math.max(chase.p.y,.25);
+  chase.q=lookQuat(chase.p,add(D.p,scl(chase.fh,1.2)));
+}
+function obsCam(){
+  const a=-0.8+impactT*.04, p=add(impactPos,{x:Math.sin(a)*70,y:80,z:Math.cos(a)*70});
+  return{p,q:lookQuat(p,impactPos),fov:.55};
+}
+function droneObj(){
+  const T=p=>add(qrot(D.q,p),D.p);let F=[];
+  if(meme){
+    const skin=[232,170,155],tip=[214,112,124];
+    F=F.concat(boxFaces({x:0,y:0,z:.02},{x:.055,y:.055,z:.2},skin,T));
+    F=F.concat(sphereFaces({x:0,y:0,z:-.2},.075,tip,T,8,5));
+    F=F.concat(sphereFaces({x:.065,y:-.04,z:.22},.07,skin,T,7,4));
+    F=F.concat(sphereFaces({x:-.065,y:-.04,z:.22},.07,skin,T,7,4));
+    F=F.concat(boxFaces({x:0,y:.09,z:0},{x:.012,y:.035,z:.012},[60,60,60],T));
+    for(const k of[0,1]){const qr=qaxis(UP,D.spin+k*Math.PI/2);F=F.concat(boxFaces({x:0,y:0,z:0},{x:.008,y:.004,z:.34},[40,40,40],p=>T(add(qrot(qr,p),{x:0,y:.13,z:0}))))}
+    const qt=qaxis(XA,D.spin*1.3);F=F.concat(boxFaces({x:0,y:0,z:0},{x:.004,y:.06,z:.006},[40,40,40],p=>T(add(qrot(qt,p),{x:.07,y:.03,z:.2}))));
+  }else{
+    F=F.concat(boxFaces({x:0,y:0,z:0},{x:.045,y:.02,z:.09},[40,42,46],T));
+    for(const[sx,sz]of[[1,1],[1,-1],[-1,1],[-1,-1]]){
+      const qa=qaxis(UP,Math.atan2(sx,sz));
+      F=F.concat(boxFaces({x:0,y:0,z:0},{x:.012,y:.008,z:.095},[30,30,32],p=>T(add(qrot(qa,p),{x:sx*.065,y:0,z:sz*.065}))));
+      F=F.concat(boxFaces({x:sx*.13,y:.02,z:sz*.13},{x:.016,y:.015,z:.016},[80,80,86],T));
+      const qp=qaxis(UP,D.spin*sx*sz);
+      F=F.concat(boxFaces({x:0,y:0,z:0},{x:.006,y:.002,z:.07},[25,25,25],p=>T(add(qrot(qp,p),{x:sx*.13,y:.04,z:sz*.13}))));
+    }
+    F=F.concat(boxFaces({x:0,y:-.05,z:.01},{x:.035,y:.03,z:.075},[86,94,58],T));
+    F=F.concat(boxFaces({x:0,y:.012,z:-.1},{x:.016,y:.016,z:.012},[15,15,15],T));
+  }
+  return{c:D.p,r:.6,faces:F,layer:10,cull:300};
+}
+
+// ================= Renderer =================
+function clipNear(pts){
+  const out=[];
+  for(let i=0;i<pts.length;i++){
+    const a=pts[i],b=pts[(i+1)%pts.length],ai=a.z<=-NEAR,bi=b.z<=-NEAR;
+    if(ai)out.push(a);
+    if(ai!==bi){const t=(-NEAR-a.z)/(b.z-a.z);out.push({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:-NEAR})}
+  }
+  return out;
+}
+function makeView(cam){
+  const m=quatToMat(cam.q),cp=cam.p,th=Math.tan(cam.fov/2);
+  return{m,cp,th,tv:th*RH/RW,f:(RW/2)/th,tc:p=>{const dx=p.x-cp.x,dy=p.y-cp.y,dz=p.z-cp.z;return{x:m[0]*dx+m[3]*dy+m[6]*dz,y:m[1]*dx+m[4]*dy+m[7]*dz,z:m[2]*dx+m[5]*dy+m[8]*dz}}};
+}
+function projectPt(cam,p){
+  const V=makeView(cam),c=V.tc(p),zz=-c.z;if(zz<.5)return null;
+  return{x:RW/2+c.x*V.f/zz,y:RH/2-c.y*V.f/zz,d:len(sub(p,cam.p))};
+}
+function renderScene(cam,extra){
+  const V=makeView(cam),{cp,th,tv,f,tc}=V;
+  ctx.fillStyle=SKY;ctx.fillRect(0,0,RW,RH);
+  const items=[];
+  const doFace=(fc,layer)=>{
+    const v0=fc.v[0];
+    if(fc.n.x*(v0.x-cp.x)+fc.n.y*(v0.y-cp.y)+fc.n.z*(v0.z-cp.z)>=0)return;
+    const n=fc.v.length;let pts=new Array(n),front=false,back=false,sx=0,sy=0,sz=0;
+    for(let i=0;i<n;i++){const p=tc(fc.v[i]);pts[i]=p;if(p.z<-NEAR)front=true;else back=true;sx+=p.x;sy+=p.y;sz+=p.z}
+    if(!front)return;
+    const d=Math.sqrt(sx*sx+sy*sy+sz*sz)/n;
+    if(back)pts=clipNear(pts);
+    if(pts.length<3)return;
+    const s=new Array(pts.length*2);let minx=1e9,maxx=-1e9,miny=1e9,maxy=-1e9;
+    for(let i=0;i<pts.length;i++){const iz=-f/pts[i].z,x=RW/2+pts[i].x*iz,y=RH/2-pts[i].y*iz;s[i*2]=x;s[i*2+1]=y;
+      if(x<minx)minx=x;if(x>maxx)maxx=x;if(y<miny)miny=y;if(y>maxy)maxy=y}
+    if(maxx<0||minx>RW||maxy<0||miny>RH)return;
+    let col;
+    if(fc.fixed)col=fc.fixed;
+    else{const t=1-Math.exp(-d/FOGD),b=fc.br*(1-t);col=`rgb(${(fc.col[0]*b+FOG[0]*t)|0},${(fc.col[1]*b+FOG[1]*t)|0},${(fc.col[2]*b+FOG[2]*t)|0})`}
+    items.push({s,col,d,layer});
+  };
+  const doObj=o=>{
+    const dx=o.c.x-cp.x,dy=o.c.y-cp.y,dz=o.c.z-cp.z,cl=o.cull+o.r;
+    if(dx*dx+dy*dy+dz*dz>cl*cl)return;
+    const c=tc(o.c),zz=-c.z;
+    if(zz<-o.r)return;
+    if(zz>0&&(Math.abs(c.x)>zz*th+o.r*1.7||Math.abs(c.y)>zz*tv+o.r*1.7))return;
+    for(const fc of o.faces)doFace(fc,o.layer);
+  };
+  for(const o of objs)doObj(o);
+  if(extra)for(const o of extra)doObj(o);
+  for(const q of parts){
+    const c=tc(q.p),zz=-c.z;if(zz<.3)continue;
+    const r=q.size*f/zz;if(r<.35)continue;
+    const x=RW/2+c.x*f/zz,y=RH/2-c.y*f/zz;if(x<-r||x>RW+r||y<-r||y>RH+r)continue;
+    items.push({part:q,x,y,r,d:Math.sqrt(c.x*c.x+c.y*c.y+c.z*c.z),layer:10});
+  }
+  items.sort((a,b)=>a.layer!==b.layer?a.layer-b.layer:(a.layer<10?0:b.d-a.d));
+  ctx.lineJoin='round';
+  for(const it of items){
+    if(it.part){
+      const q=it.part,t=1-q.life/q.max;
+      if(q.kind===0)ctx.fillStyle=t>.65?`rgba(255,236,160,${Math.min(1,t*1.4)})`:t>.35?`rgba(255,140,40,${t*1.4})`:`rgba(80,64,56,${t*1.6})`;
+      else if(q.kind===1)ctx.fillStyle=`rgba(62,60,58,${.5*Math.min(1,t*1.6)*Math.min(1,q.life*3)})`;
+      else ctx.fillStyle='rgba(28,26,24,1)';
+      ctx.beginPath();ctx.arc(it.x,it.y,it.r,0,6.2832);ctx.fill();continue;
+    }
+    const s=it.s;ctx.beginPath();ctx.moveTo(s[0],s[1]);for(let i=2;i<s.length;i+=2)ctx.lineTo(s[i],s[i+1]);ctx.closePath();
+    ctx.fillStyle=it.col;ctx.fill();
+    if(it.layer>=10||it.layer===1){ctx.strokeStyle=it.col;ctx.lineWidth=.6;ctx.stroke()}
+  }
+}
+
+// ================= Analog video FX =================
+const noiseFrames=[];
+for(let k=0;k<6;k++){const c=document.createElement('canvas');c.width=RW/2;c.height=RH/2;const g=c.getContext('2d'),id=g.createImageData(c.width,c.height);
+  for(let i=0;i<id.data.length;i+=4){const v=Math.random()*255;id.data[i]=v;id.data[i+1]=v;id.data[i+2]=v;id.data[i+3]=255}
+  g.putImageData(id,0,0);noiseFrames.push(c)}
+let scanPattern=null,vignette=null;
+function resize(){
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  const w=Math.max(320,Math.min(1920,Math.round(wrap.clientWidth*dpr)));
+  view.width=w;view.height=Math.round(w*9/16);
+  const sc=document.createElement('canvas');sc.width=1;sc.height=3;const g=sc.getContext('2d');g.fillStyle='rgba(0,0,0,1)';g.fillRect(0,2,1,1);
+  scanPattern=vctx.createPattern(sc,'repeat');
+  vignette=vctx.createRadialGradient(view.width/2,view.height/2,view.height*.35,view.width/2,view.height/2,view.width*.62);
+  vignette.addColorStop(0,'rgba(0,0,0,0)');vignette.addColorStop(1,'rgba(0,0,0,.55)');
+}
+window.addEventListener('resize',resize);
+function present(quality,gray,light){
+  const W=view.width,H=view.height,n=1-quality;
+  vctx.fillStyle='#000';vctx.fillRect(0,0,W,H);
+  vctx.imageSmoothingEnabled=true;
+  if(gray)vctx.filter='grayscale(1) contrast(1.2) brightness(1.05)';
+  const slices=12,sh=RH/slices;
+  for(let i=0;i<slices;i++){const j=n>.35?(Math.random()-.5)*n*n*W*.07:0;vctx.drawImage(rc,0,i*sh,RW,sh,j,i*sh*H/RH,W,sh*H/RH+1)}
+  vctx.filter='none';
+  if(!light){
+    vctx.imageSmoothingEnabled=false;
+    vctx.globalAlpha=Math.min(1,.07+n*n*.95);vctx.drawImage(noiseFrames[(Math.random()*6)|0],0,0,W,H);vctx.globalAlpha=1;
+    if(n>.25){const cnt=(n*12)|0;for(let i=0;i<cnt;i++){vctx.fillStyle=Math.random()<.5?'rgba(255,255,255,.35)':'rgba(0,0,0,.45)';vctx.fillRect(0,Math.random()*H,W,1+Math.random()*H*.025*n)}}
+    vctx.globalAlpha=.16;vctx.fillStyle=scanPattern;vctx.fillRect(0,0,W,H);vctx.globalAlpha=1;
+  }
+  vctx.fillStyle=vignette;vctx.fillRect(0,0,W,H);
+}
+function presentStatic(){
+  const W=view.width,H=view.height;vctx.imageSmoothingEnabled=false;
+  vctx.drawImage(noiseFrames[(Math.random()*6)|0],0,0,W,H);
+  vctx.fillStyle='rgba(0,0,0,.25)';vctx.fillRect(0,(simT*300)%H,W,H*.08);
+}
+
+// ================= OSD =================
+function osd(t,x,y,align,col){vctx.textAlign=align||'left';vctx.fillStyle='rgba(0,0,0,.75)';vctx.fillText(t,x+2,y+2);vctx.fillStyle=col||'#fff';vctx.fillText(t,x,y)}
+const fmtT=s=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+function drawOSD(cam){
+  const W=view.width,H=view.height,fs=Math.max(12,Math.round(H/28)),pad=fs*.9,sc=W/RW;
+  vctx.font=`bold ${fs}px ui-monospace,Menlo,Consolas,monospace`;vctx.textBaseline='top';
+  const blink=Math.floor(simT*3)%2===0;
+  if(state==='fly'){
+    const thrNow=D.armed?sticks.thr:0, cellV=3.3+.9*D.bat-.35*thrNow;
+    osd(`${(cellV*6).toFixed(1)}V`,pad,pad,'left',D.bat<.2?'#ff5050':'#fff');
+    osd(`BAT ${Math.round(D.bat*100)}%`,pad,pad+fs*1.25,'left',D.bat<.2?'#ff5050':'#fff');
+    osd(D.armed?fmtT(D.flightT):'DISARMED',W/2,pad,'center',D.armed?'#fff':'#ffd24a');
+    osd(D.mode==='angle'?'ANGLE':'ACRO',W/2,pad+fs*1.25,'center','#9fe7ff');
+    osd(`LQ ${Math.round(linkQ*100)}`,W-pad,pad,'right',linkQ<.35?'#ff5050':'#fff');
+    osd(`RSSI ${Math.round(-108+linkQ*68)}dBm`,W-pad,pad+fs*1.25,'right');
+    const spd=len(D.v)*3.6, hd=Math.hypot(D.p.x-HOME.x,D.p.z-HOME.z);
+    osd(`ALT ${D.p.y.toFixed(0)}m`,pad,H-pad-fs*2.5);
+    osd(`SPD ${spd.toFixed(0)}km/h`,pad,H-pad-fs*1.2);
+    osd(`THR ${Math.round(sticks.thr*100)}%`,W-pad,H-pad-fs*2.5,'right');
+    osd(`${hd>=1000?(hd/1000).toFixed(2)+'km':hd.toFixed(0)+'m'}`,W-pad-fs*1.6,H-pad-fs*1.2,'right');
+    // home arrow
+    const lh=qrot(qaxis(UP,-yawFromQ(D.q)),sub(HOME,D.p)),ang=Math.atan2(lh.x,-lh.z);
+    vctx.save();vctx.translate(W-pad-fs*.6,H-pad-fs*.6);vctx.rotate(ang);vctx.fillStyle='#fff';vctx.strokeStyle='#000';vctx.lineWidth=2;
+    vctx.beginPath();vctx.moveTo(0,-fs*.55);vctx.lineTo(fs*.4,fs*.45);vctx.lineTo(0,fs*.2);vctx.lineTo(-fs*.4,fs*.45);vctx.closePath();vctx.stroke();vctx.fill();vctx.restore();
+    osd(`İMHA ${hits}/${targets.length}`,W/2,H-pad-fs*1.2,'center','#7CFF7C');
+    if(camMode==='fpv'&&!D.failsafe){
+      vctx.strokeStyle='rgba(255,255,255,.9)';vctx.lineWidth=2;const cx=W/2,cy=H/2,r=fs*.7;
+      vctx.beginPath();vctx.moveTo(cx-r*1.6,cy);vctx.lineTo(cx-r*.5,cy);vctx.moveTo(cx+r*.5,cy);vctx.lineTo(cx+r*1.6,cy);vctx.moveTo(cx,cy-r*.5);vctx.lineTo(cx,cy-r*1.1);vctx.stroke();
+    }
+    if(showMarks&&!D.failsafe&&cam){
+      for(const tg of targets){if(tg.dead)continue;
+        const pp=projectPt(cam,{x:tg.x,y:1.4,z:tg.z});if(!pp||pp.d>1600)continue;
+        const x=pp.x*sc,y=pp.y*sc,s=Math.max(fs*.45,Math.min(fs*1.4,fs*60/pp.d+fs*.3));
+        if(x<-s||x>W+s||y<-s||y>H+s)continue;
+        vctx.strokeStyle='rgba(255,70,70,.95)';vctx.lineWidth=2;vctx.beginPath();vctx.moveTo(x,y-s);vctx.lineTo(x+s,y);vctx.lineTo(x,y+s);vctx.lineTo(x-s,y);vctx.closePath();vctx.stroke();
+        vctx.font=`bold ${Math.round(fs*.75)}px ui-monospace,monospace`;osd(pp.d>=1000?(pp.d/1000).toFixed(1)+'km':Math.round(pp.d)+'m',x,y+s+3,'center','#ff8080');
+        vctx.font=`bold ${fs}px ui-monospace,Menlo,Consolas,monospace`;
+      }
+    }
+    let wy=H*.28;
+    if(!D.armed&&D.alive){osd(D.flightT>0?'DISARMED · SPACE: ARM':'SPACE: ARM · W: GAZ',W/2,H*.68,'center','#ffd24a')}
+    if(D.failsafe){osd('!! FAILSAFE !!',W/2,wy,'center',blink?'#ff4040':'#fff');wy+=fs*1.4}
+    else if(linkQ<.3&&blink){osd('SİNYAL ZAYIF',W/2,wy,'center','#ff6060');wy+=fs*1.4}
+    if(D.bat<.15&&D.armed&&blink){osd('BATARYA DÜŞÜK',W/2,wy,'center','#ff6060');wy+=fs*1.4}
+  }else{
+    if(impactT<1.1){vctx.font=`bold ${Math.round(fs*1.3)}px ui-monospace,monospace`;osd('NO SIGNAL',W/2,H/2-fs,'center','#fff');vctx.font=`bold ${fs}px ui-monospace,Menlo,Consolas,monospace`}
+    else{
+      osd('GÖZLEM KAMERASI',pad,pad,'left');if(blink){vctx.fillStyle='#ff3030';vctx.beginPath();vctx.arc(W-pad-fs*2.8,pad+fs*.5,fs*.32,0,6.283);vctx.fill()}
+      osd('REC',W-pad,pad,'right');
+      const pp=projectPt(obsCam(),impactPos);if(pp){const x=pp.x*sc,y=pp.y*sc,s=fs*2.2;vctx.strokeStyle='rgba(255,255,255,.85)';vctx.lineWidth=2;
+        for(const[ax,ay]of[[-1,-1],[1,-1],[1,1],[-1,1]]){vctx.beginPath();vctx.moveTo(x+ax*s,y+ay*s*.6);vctx.lineTo(x+ax*s,y+ay*s);vctx.lineTo(x+ax*s*.6,y+ay*s);vctx.stroke()}}
+      osd(`Sorti ${sorties} · İmha ${hits}/${targets.length} · İsabet %${sorties?Math.round(hits/sorties*100):0}`,W/2,H-pad-fs*2.6,'center');
+      osd('R: yeni drone  ·  N: görevi sıfırla',W/2,H-pad-fs*1.2,'center','#ffd24a');
+    }
+  }
+  if(msg&&msg.t>0&&!(state==='impact'&&impactT<1.1)){
+    vctx.font=`bold ${Math.round(fs*1.6)}px ui-monospace,monospace`;osd(msg.text,W/2,H*.38,'center',msg.color);
+    if(msg.sub){vctx.font=`bold ${Math.round(fs*.9)}px ui-monospace,monospace`;osd(msg.sub,W/2,H*.38+fs*2,'center','#fff')}
+  }
+}
+
+// ================= UI =================
+const $=id=>document.getElementById(id);
+function syncUI(){
+  $('bMode').textContent='Mod: '+(D.mode==='angle'?'ANGLE':'ACRO');$('bMode').dataset.on=D.mode==='acro'?'1':'0';
+  $('bCam').textContent='Kamera: '+(camMode==='fpv'?'FPV':'TAKİP');$('bCam').dataset.on=camMode==='chase'?'1':'0';
+  $('bMark').dataset.on=showMarks?'1':'0';$('bMeme').dataset.on=meme?'1':'0';
+}
+const btn=(id,fn)=>$(id).addEventListener('click',()=>{fn();$(id).blur();wrap.focus()});
+btn('bMode',toggleMode);btn('bCam',toggleCam);btn('bMark',toggleMarks);btn('bMeme',toggleMeme);btn('bReset',resetDrone);btn('bMission',resetMission);
+overlay.addEventListener('click',()=>{overlay.style.display='none';started=true;wrap.focus()});
+wrap.addEventListener('click',()=>wrap.focus());
+function updateStats(){
+  const chip=(k,v)=>`<span class="px-2 py-1 rounded-md bg-[var(--card)] border border-[var(--border)]">${k} <b>${v}</b></span>`;
+  $('stats').innerHTML=chip('Sorti',sorties)+chip('İmha',`${hits}/${targets.length}`)+chip('İsabet',`%${sorties?Math.round(hits/sorties*100):0}`)+chip('Kamera',`${Math.round(camTilt*180/Math.PI)}°`);
+}
+
+// ================= Main loop =================
+buildWorld();resetMission();resize();syncUI();updateStats();
+let last=performance.now(),statT=0;
+function frame(t){
+  const dt=Math.min(.05,(t-last)/1000);last=t;simT+=dt;
+  if(started)readInputs(dt);
+  if(state==='fly'&&started){
+    const N=4;for(let i=0;i<N&&state==='fly';i++)stepDrone(dt/N);
+    if(state==='fly'){
+      const q=linkQuality(D.p);linkQ+=(q-linkQ)*Math.min(1,dt*4);
+      if(D.armed&&linkQ<.06){D.lowQT+=dt;if(D.lowQT>.8&&!D.failsafe){D.failsafe=true;D.armed=false}}else D.lowQT=Math.max(0,D.lowQT-dt);
+    }
+  }
+  if(state==='impact')impactT+=dt;
+  updateTargets(dt);updateParticles(dt);
+  if(state==='fly')updateChase(dt);
+  if(msg&&msg.t<90)msg.t-=dt;
+  const extra=targets.map(targetObj);
+  let cam=null;
+  if(state==='fly'){
+    if(camMode==='fpv'){cam=fpvCam();if(D.failsafe)presentStatic();else{renderScene(cam,extra);present(linkQ,false,false)}}
+    else{cam={p:chase.p,q:chase.q,fov:90*Math.PI/180};extra.push(droneObj());renderScene(cam,extra);present(1,false,true)}
+  }else{
+    if(impactT<1.1)presentStatic();else{cam=obsCam();renderScene(cam,extra);present(.9,true,false)}
+  }
+  drawOSD(cam);
+  statT-=dt;if(statT<0){statT=.3;updateStats()}
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
